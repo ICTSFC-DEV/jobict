@@ -15,7 +15,6 @@ import {
 import {
   bangkokDateRangeToIso,
   formatShortThaiDate,
-  formatThaiMilitaryDateTime,
   getBangkokTodayString,
 } from "@/lib/date";
 
@@ -159,13 +158,11 @@ export async function POST(req: NextRequest) {
           "❌ บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง"
         );
       } else {
-        const timeText = formatThaiMilitaryDateTime(nowIso);
-        const detailLine = parsed.detail
-          ? `\nรายละเอียด: ${parsed.detail}`
-          : "";
+        const appUrl =
+          process.env.NEXT_PUBLIC_APP_URL || "https://jobict.vercel.app";
         await replyLineMessage(
           replyToken,
-          `✅ บันทึกงานเรียบร้อย\nหมวด: ${parsed.category.code}. ${parsed.category.name}${detailLine}\nผู้บันทึก: ${reporterName}\nเวลา: ${timeText}`
+          `✅ บันทึกงานเรียบร้อย\nดูรายละเอียดงาน ${appUrl}`
         );
       }
     }
