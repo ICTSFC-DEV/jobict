@@ -109,7 +109,7 @@ export function buildSavedFlexCard(appUrl: string): Record<string, unknown> {
             },
             {
               type: "text",
-              text: "✅ บันทึกงานเรียบร้อย",
+              text: "✅ บันทึกงานเรียบร้อยค่ะ",
               weight: "bold",
               size: "md",
               color: "#0F172A",

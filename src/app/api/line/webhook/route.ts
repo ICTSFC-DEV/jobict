@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
           process.env.NEXT_PUBLIC_APP_URL || "https://jobict.vercel.app";
         await replyLineFlex(
           replyToken,
-          "✅ บันทึกงานเรียบร้อย",
+          "✅ บันทึกงานเรียบร้อยค่ะ",
           buildSavedFlexCard(appUrl)
         );
       }
