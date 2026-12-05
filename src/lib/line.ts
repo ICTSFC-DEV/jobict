@@ -258,11 +258,12 @@ export function buildHelpReply(
     firstCatKws.length > 0 ? `#${stripLeadingHash(firstCatKws[0])}` : "#เน็ต";
 
   return [
-    "วิธีบันทึกงาน",
-    `ตัวอย่าง ${exampleKey} "ข้อความรายละเอียดใส่หรือไม่ก็ได้" แล้วกดส่ง`,
-    "",
     "คีย์คำสั่ง",
     ...(catLines.length > 0 ? catLines : ["(ยังไม่มีหมวดหมู่)"]),
-    `${primarySummary} เพื่อดูยอดงานวันนี้`,
+    `${primarySummary} : เพื่อดูยอดงานวันนี้`,
+    "#แนะนำ : เพื่อดูวิธีการใช้งาน",
+    "",
+    "*ตัวอย่าง*",
+    `${exampleKey} ธุรการ อย.`,
   ].join("\n");
 }
