@@ -17,6 +17,9 @@ export async function PATCH(
     if (body.name !== undefined) updates.name = String(body.name).trim();
     if (body.color !== undefined) updates.color = String(body.color).trim();
     if (body.code !== undefined) updates.code = Number(body.code);
+    if (body.keywords !== undefined) {
+      updates.keywords = String(body.keywords).trim();
+    }
 
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase

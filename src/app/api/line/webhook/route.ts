@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSupabaseAdmin, type Category } from "@/lib/supabase";
+import {
+  DEFAULT_BOT_SETTINGS,
+  getSupabaseAdmin,
+  type BotSettings,
+  type Category,
+} from "@/lib/supabase";
 import {
   buildHelpReply,
   getLineDisplayName,
@@ -59,13 +64,22 @@ export async function POST(req: NextRequest) {
   }
 
   const supabase = getSupabaseAdmin();
-  const { data: catRows } = await supabase
-    .from("categories")
-    .select("*")
-    .eq("is_active", true)
-    .order("code", { ascending: true });
+  const [{ data: catRows }, { data: settingRows }] = await Promise.all([
+    supabase
+      .from("categories")
+      .select("*")
+      .eq("is_active", true)
+      .order("code", { ascending: true }),
+    supabase.from("bot_settings").select("key, value"),
+  ]);
 
   const categories = (catRows || []) as Category[];
+  const botSettings: BotSettings = { ...DEFAULT_BOT_SETTINGS };
+  for (const row of settingRows || []) {
+    if (row.key === "command_prefixes") botSettings.command_prefixes = row.value;
+    if (row.key === "help_keywords") botSettings.help_keywords = row.value;
+    if (row.key === "summary_keywords") botSettings.summary_keywords = row.value;
+  }
 
   for (const event of events) {
     if (event.type !== "message" || event.message?.type !== "text") {
@@ -74,14 +88,14 @@ export async function POST(req: NextRequest) {
 
     const text = event.message.text || "";
     const replyToken = event.replyToken || "";
-    const parsed = parseLineMessage(text, categories);
+    const parsed = parseLineMessage(text, categories, botSettings);
 
     if (parsed.type === "ignore") {
       continue;
     }
 
     if (parsed.type === "help") {
-      await replyLineMessage(replyToken, buildHelpReply(categories));
+      await replyLineMessage(replyToken, buildHelpReply(categories, botSettings));
       continue;
     }
 

@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const name = String(body.name || "").trim();
     const color = String(body.color || "").trim();
+    const keywords = String(body.keywords || "").trim();
 
     if (!name) {
       return NextResponse.json(
@@ -62,14 +63,19 @@ export async function POST(req: NextRequest) {
     const pickedColor =
       color || COLOR_PALETTE[(nextCode - 1) % COLOR_PALETTE.length];
 
+    const insertPayload: Record<string, unknown> = {
+      code: body.code ? Number(body.code) : nextCode,
+      name,
+      color: pickedColor,
+      is_active: true,
+    };
+    if (keywords) {
+      insertPayload.keywords = keywords;
+    }
+
     const { data, error } = await supabase
       .from("categories")
-      .insert({
-        code: body.code ? Number(body.code) : nextCode,
-        name,
-        color: pickedColor,
-        is_active: true,
-      })
+      .insert(insertPayload)
       .select()
       .single();
 

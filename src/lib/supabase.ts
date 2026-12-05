@@ -5,9 +5,22 @@ export interface Category {
   code: number;
   name: string;
   color: string;
+  keywords?: string;
   is_active: boolean;
   created_at: string;
 }
+
+export interface BotSettings {
+  command_prefixes: string;
+  help_keywords: string;
+  summary_keywords: string;
+}
+
+export const DEFAULT_BOT_SETTINGS: BotSettings = {
+  command_prefixes: "#งาน, #บันทึก, /งาน, /บันทึก",
+  help_keywords: "#หมวด, #วิธีใช้",
+  summary_keywords: "#สรุป",
+};
 
 export interface WorkLog {
   id: number;
