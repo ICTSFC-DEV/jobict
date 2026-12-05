@@ -564,7 +564,7 @@ export function buildHelpReply(
   return [
     "คีย์คำสั่ง",
     ...(catLines.length > 0 ? catLines : ["(ยังไม่มีหมวดหมู่)"]),
-    `${primarySummary} : เพื่อดูยอดงานวันนี้`,
+    `${primarySummary} : ส่งรูปผลการปฏิบัติงาน`,
     "#แนะนำ : เพื่อดูวิธีการใช้งาน",
     "",
     "*ตัวอย่าง*",
