@@ -166,7 +166,7 @@ export default function SummaryChartModal({
   const dateLabel =
     mode === "today" || fromDate === toDate
       ? `ประจำวันที่ ${formatShortThaiDate(fromDate)}`
-      : `ช่วงวันที่ ${formatShortThaiDate(fromDate)} – ${formatShortThaiDate(toDate)}`;
+      : `ระหว่างวันที่ ${formatShortThaiDate(fromDate)} – ${formatShortThaiDate(toDate)}`;
 
   useEffect(() => {
     if (!isOpen || total === 0) return;
@@ -207,7 +207,7 @@ export default function SummaryChartModal({
 
       // Title & Clipboard Icon centered in banner
       ctx.font = `700 46px ${fontFamily}`;
-      const titleText = "สรุปการปฏิบัติงาน";
+      const titleText = "สรุปผลการปฏิบัติงาน";
       const titleWidth = ctx.measureText(titleText).width;
       const iconSize = 62;
       const gap = 22;
@@ -400,7 +400,7 @@ export default function SummaryChartModal({
       const dataUrl = canvas.toDataURL("image/png");
       const a = document.createElement("a");
       a.href = dataUrl;
-      a.download = `สรุปการปฏิบัติงาน-${fromDate}-ถึง-${toDate}.png`;
+      a.download = `สรุปผลการปฏิบัติงาน-${fromDate}-ถึง-${toDate}.png`;
       a.click();
     } finally {
       setDownloading(false);
@@ -447,7 +447,7 @@ export default function SummaryChartModal({
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              กราฟสรุปการปฏิบัติงาน
+              กราฟสรุปผลการปฏิบัติงาน
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {dateLabel} • รวมทั้งหมด {total} งาน
@@ -475,7 +475,7 @@ export default function SummaryChartModal({
                 <canvas
                   ref={canvasRef}
                   className="w-full h-auto block"
-                  aria-label="กราฟสรุปการปฏิบัติงาน"
+                  aria-label="กราฟสรุปผลการปฏิบัติงาน"
                 />
               </div>
 
