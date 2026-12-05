@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, Plus, Trash2, Check, Pencil, KeyRound } from "lucide-react";
+import { X, Plus, Trash2, Check, Pencil, KeyRound, ShieldAlert } from "lucide-react";
 import {
   DEFAULT_BOT_SETTINGS,
   type BotSettings,
   type Category,
 } from "@/lib/supabase";
+import { formatShortThaiDate, getBangkokTodayString } from "@/lib/date";
 
 interface AddModalProps {
   isOpen: boolean;
@@ -34,7 +35,14 @@ export default function AddModal({
   onLogCreated,
   onCategoriesChanged,
 }: AddModalProps) {
-  const [tab, setTab] = useState<"log" | "category">("log");
+  const [tab, setTab] = useState<"log" | "category" | "clear">("log");
+
+  // Clear logs form
+  const todayStr = getBangkokTodayString();
+  const [clearFrom, setClearFrom] = useState<string>(todayStr);
+  const [clearTo, setClearTo] = useState<string>(todayStr);
+  const [clearPasscode, setClearPasscode] = useState("");
+  const [clearingLogs, setClearingLogs] = useState(false);
 
   // Work log form
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
@@ -238,25 +246,82 @@ export default function AddModal({
     }
   };
 
+  const handleClearLogs = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+    setSuccessMsg("");
+
+    if (!clearFrom || !clearTo) {
+      setErrorMsg("กรุณาเลือกวันที่ที่ต้องการล้างข้อมูล");
+      return;
+    }
+    if (!clearPasscode.trim()) {
+      setErrorMsg("กรุณากรอกรหัสยืนยัน");
+      return;
+    }
+
+    const rangeLabel =
+      clearFrom === clearTo
+        ? `วันที่ ${formatShortThaiDate(clearFrom)}`
+        : `วันที่ ${formatShortThaiDate(clearFrom)} ถึง ${formatShortThaiDate(clearTo)}`;
+
+    if (
+      !confirm(
+        `ยืนยันการล้างข้อมูลงานของ ${rangeLabel} ใช่หรือไม่? (ข้อมูลที่ลบแล้วไม่สามารถกู้คืนได้)`
+      )
+    ) {
+      return;
+    }
+
+    setClearingLogs(true);
+    try {
+      const res = await fetch("/api/logs/clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: clearFrom,
+          to: clearTo,
+          passcode: clearPasscode,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "ล้างข้อมูลไม่สำเร็จ");
+        setClearPasscode("");
+        return;
+      }
+
+      setClearPasscode("");
+      setSuccessMsg(
+        `ล้างข้อมูล ${rangeLabel} เรียบร้อยแล้ว (ลบทั้งหมด ${data.deletedCount} รายการ)`
+      );
+      onLogCreated();
+    } catch {
+      setErrorMsg("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+    } finally {
+      setClearingLogs(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-0 sm:p-4">
       <div className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200">
-          <div className="flex gap-2">
+        <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-200 gap-2">
+          <div className="flex gap-1.5 flex-wrap">
             <button
               onClick={() => {
                 setTab("log");
                 setErrorMsg("");
                 setSuccessMsg("");
               }}
-              className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
                 tab === "log"
                   ? "bg-blue-600 text-white"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
-              บันทึกงานใหม่
+              บันทึกงาน
             </button>
             <button
               onClick={() => {
@@ -264,18 +329,33 @@ export default function AddModal({
                 setErrorMsg("");
                 setSuccessMsg("");
               }}
-              className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
                 tab === "category"
                   ? "bg-blue-600 text-white"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
-              จัดการหมวดหมู่ & คีย์ LINE
+              หมวดหมู่ & คีย์
+            </button>
+            <button
+              onClick={() => {
+                setTab("clear");
+                setErrorMsg("");
+                setSuccessMsg("");
+                setClearPasscode("");
+              }}
+              className={`px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
+                tab === "clear"
+                  ? "bg-red-600 text-white"
+                  : "text-red-600 hover:bg-red-50"
+              }`}
+            >
+              ล้างข้อมูล
             </button>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0"
             aria-label="ปิด"
           >
             <X className="w-5 h-5" />
@@ -348,6 +428,73 @@ export default function AddModal({
                 className="w-full py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition"
               >
                 {savingLog ? "กำลังบันทึก..." : "บันทึกผลการปฏิบัติงาน"}
+              </button>
+            </form>
+          ) : tab === "clear" ? (
+            <form onSubmit={handleClearLogs} className="space-y-4">
+              <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/70 p-3 text-xs text-red-800">
+                <ShieldAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <p>
+                  เลือกรายการวันที่ที่ต้องการลบประวัติการปฏิบัติงาน
+                  ข้อมูลที่ถูกล้างแล้วจะไม่สามารถกู้คืนได้
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    ตั้งแต่วันที่
+                  </label>
+                  <input
+                    type="date"
+                    value={clearFrom}
+                    max={clearTo}
+                    onChange={(e) => {
+                      setClearFrom(e.target.value);
+                      if (e.target.value > clearTo) setClearTo(e.target.value);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    ถึงวันที่
+                  </label>
+                  <input
+                    type="date"
+                    value={clearTo}
+                    min={clearFrom}
+                    onChange={(e) => setClearTo(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-500"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  รหัสยืนยัน
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={clearPasscode}
+                  onChange={(e) => setClearPasscode(e.target.value)}
+                  placeholder="กรอกรหัสยืนยัน"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-red-500"
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={clearingLogs}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50 transition"
+              >
+                <Trash2 className="w-4 h-4" />
+                {clearingLogs ? "กำลังล้างข้อมูล..." : "ยืนยันล้างข้อมูล"}
               </button>
             </form>
           ) : (
