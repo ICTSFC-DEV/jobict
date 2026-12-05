@@ -114,7 +114,7 @@ export async function POST(req: NextRequest) {
         const catObj = Array.isArray(row.categories)
           ? row.categories[0]
           : row.categories;
-        const label = catObj ? `${catObj.code}. ${catObj.name}` : "อื่นๆ";
+        const label = catObj ? catObj.name : "อื่นๆ";
         counts.set(label, (counts.get(label) || 0) + 1);
       }
 
