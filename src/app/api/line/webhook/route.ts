@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   DEFAULT_BOT_SETTINGS,
   getSupabaseAdmin,
@@ -7,9 +8,13 @@ import {
 } from "@/lib/supabase";
 import {
   buildHelpReply,
+  buildRangeEndPickerFlex,
+  buildSummaryMenuFlex,
   getLineDisplayName,
   parseLineMessage,
+  replyLineFlex,
   replyLineMessage,
+  replyLineMessages,
   verifyLineSignature,
 } from "@/lib/line";
 import {
@@ -31,6 +36,76 @@ interface LineEvent {
     type: string;
     text?: string;
   };
+  postback?: {
+    data?: string;
+    params?: {
+      date?: string;
+    };
+  };
+}
+
+async function sendSummaryReport(
+  replyToken: string,
+  fromDate: string,
+  toDate: string,
+  supabase: SupabaseClient
+): Promise<void> {
+  const { startIso, endIso } = bangkokDateRangeToIso(fromDate, toDate);
+  const { data: logs } = await supabase
+    .from("work_logs")
+    .select("category_id, categories(code, name)")
+    .gte("logged_at", startIso)
+    .lte("logged_at", endIso);
+
+  const counts = new Map<string, number>();
+  for (const row of logs || []) {
+    const catObj = Array.isArray(row.categories)
+      ? row.categories[0]
+      : row.categories;
+    const label = catObj ? catObj.name : "อื่นๆ";
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+
+  const total = (logs || []).length;
+  const headerTitle =
+    fromDate === toDate
+      ? `📊 สรุปงานประจำวันที่ ${formatShortThaiDate(fromDate)}`
+      : `📊 สรุปงานวันที่ ${formatShortThaiDate(fromDate)} – ${formatShortThaiDate(toDate)}`;
+
+  const summaryText = [
+    headerTitle,
+    `รวมทั้งหมด: ${total} งาน`,
+    "",
+    ...(total > 0
+      ? Array.from(counts.entries()).map(([k, v]) => `• ${k}: ${v} งาน`)
+      : ["ยังไม่มีบันทึกงานในช่วงเวลานี้ค่ะ"]),
+  ].join("\n");
+
+  if (total === 0) {
+    await replyLineMessage(replyToken, summaryText);
+    return;
+  }
+
+  const appUrl =
+    (process.env.NEXT_PUBLIC_APP_URL || "https://jobict.vercel.app").replace(
+      /\/$/,
+      ""
+    );
+  const imageUrl = `${appUrl}/api/report/image?from=${encodeURIComponent(
+    fromDate
+  )}&to=${encodeURIComponent(toDate)}&v=${Date.now()}`;
+
+  await replyLineMessages(replyToken, [
+    {
+      type: "image",
+      originalContentUrl: imageUrl,
+      previewImageUrl: imageUrl,
+    },
+    {
+      type: "text",
+      text: summaryText,
+    },
+  ]);
 }
 
 export async function GET() {
@@ -58,11 +133,12 @@ export async function POST(req: NextRequest) {
 
   const events = payload.events || [];
   if (events.length === 0) {
-    // LINE Webhook Verify sends an empty events array — return 200 OK
     return NextResponse.json({ ok: true });
   }
 
   const supabase = getSupabaseAdmin();
+  const today = getBangkokTodayString();
+
   const [{ data: catRows }, { data: settingRows }] = await Promise.all([
     supabase
       .from("categories")
@@ -81,12 +157,53 @@ export async function POST(req: NextRequest) {
   }
 
   for (const event of events) {
+    const replyToken = event.replyToken || "";
+
+    // จัดการปุ่มกด / ปฏิทินเลือกวันที่ (Postback)
+    if (event.type === "postback" && event.postback?.data) {
+      const params = new URLSearchParams(event.postback.data);
+      const action = params.get("action");
+      const pickedDate = event.postback.params?.date;
+
+      if (action === "summary_today") {
+        await sendSummaryReport(replyToken, today, today, supabase);
+        continue;
+      }
+
+      if (action === "summary_single" && pickedDate) {
+        await sendSummaryReport(replyToken, pickedDate, pickedDate, supabase);
+        continue;
+      }
+
+      if (action === "summary_range_start" && pickedDate) {
+        await replyLineFlex(
+          replyToken,
+          "เลือกวันที่สิ้นสุด",
+          buildRangeEndPickerFlex(
+            pickedDate,
+            formatShortThaiDate(pickedDate),
+            today
+          )
+        );
+        continue;
+      }
+
+      if (action === "summary_range_end" && pickedDate) {
+        const fromDate = params.get("from") || pickedDate;
+        const start = fromDate <= pickedDate ? fromDate : pickedDate;
+        const end = fromDate <= pickedDate ? pickedDate : fromDate;
+        await sendSummaryReport(replyToken, start, end, supabase);
+        continue;
+      }
+
+      continue;
+    }
+
     if (event.type !== "message" || event.message?.type !== "text") {
       continue;
     }
 
     const text = event.message.text || "";
-    const replyToken = event.replyToken || "";
     const parsed = parseLineMessage(text, categories, botSettings);
 
     if (parsed.type === "ignore") {
@@ -98,35 +215,17 @@ export async function POST(req: NextRequest) {
       continue;
     }
 
-    if (parsed.type === "summary") {
-      const today = getBangkokTodayString();
-      const { startIso, endIso } = bangkokDateRangeToIso(today, today);
-      const { data: todayLogs } = await supabase
-        .from("work_logs")
-        .select("category_id, categories(code, name)")
-        .gte("logged_at", startIso)
-        .lte("logged_at", endIso);
+    if (parsed.type === "summary_menu") {
+      await replyLineFlex(
+        replyToken,
+        "เลือกช่วงเวลาที่ต้องการสรุปงาน",
+        buildSummaryMenuFlex(today)
+      );
+      continue;
+    }
 
-      const counts = new Map<string, number>();
-      for (const row of todayLogs || []) {
-        const catObj = Array.isArray(row.categories)
-          ? row.categories[0]
-          : row.categories;
-        const label = catObj ? catObj.name : "อื่นๆ";
-        counts.set(label, (counts.get(label) || 0) + 1);
-      }
-
-      const total = (todayLogs || []).length;
-      const lines = [
-        `📊 สรุปงานประจำวันที่ ${formatShortThaiDate(today)}`,
-        `รวมทั้งหมด: ${total} งาน`,
-        "",
-        ...(total > 0
-          ? Array.from(counts.entries()).map(([k, v]) => `• ${k}: ${v} งาน`)
-          : ["ยังไม่มีบันทึกงานในวันนี้"]),
-      ];
-
-      await replyLineMessage(replyToken, lines.join("\n"));
+    if (parsed.type === "summary_range") {
+      await sendSummaryReport(replyToken, parsed.from, parsed.to, supabase);
       continue;
     }
 

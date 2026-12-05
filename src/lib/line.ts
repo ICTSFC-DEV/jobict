@@ -21,12 +21,12 @@ export function verifyLineSignature(
   return crypto.timingSafeEqual(hashBuf, sigBuf);
 }
 
-export async function replyLineMessage(
+export async function replyLineMessages(
   replyToken: string,
-  text: string
+  messages: Record<string, unknown>[]
 ): Promise<void> {
   const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
-  if (!token || !replyToken) return;
+  if (!token || !replyToken || messages.length === 0) return;
 
   const res = await fetch("https://api.line.me/v2/bot/message/reply", {
     method: "POST",
@@ -36,7 +36,7 @@ export async function replyLineMessage(
     },
     body: JSON.stringify({
       replyToken,
-      messages: [{ type: "text", text }],
+      messages: messages.slice(0, 5),
     }),
   });
 
@@ -46,36 +46,187 @@ export async function replyLineMessage(
   }
 }
 
+export async function replyLineMessage(
+  replyToken: string,
+  text: string
+): Promise<void> {
+  await replyLineMessages(replyToken, [{ type: "text", text }]);
+}
+
 export async function replyLineFlex(
   replyToken: string,
   altText: string,
   contents: Record<string, unknown>
 ): Promise<void> {
-  const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
-  if (!token || !replyToken) return;
-
-  const res = await fetch("https://api.line.me/v2/bot/message/reply", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
+  await replyLineMessages(replyToken, [
+    {
+      type: "flex",
+      altText,
+      contents,
     },
-    body: JSON.stringify({
-      replyToken,
-      messages: [
+  ]);
+}
+
+/**
+ * การ์ดเมนู #สรุป — ให้เลือก วันนี้ / เลือกวันเดียว / กำหนดช่วงวันที่ (พร้อมปฏิทิน LINE)
+ */
+export function buildSummaryMenuFlex(todayStr: string): Record<string, unknown> {
+  return {
+    type: "bubble",
+    size: "kilo",
+    header: {
+      type: "box",
+      layout: "vertical",
+      backgroundColor: "#134686",
+      paddingAll: "14px",
+      contents: [
         {
-          type: "flex",
-          altText,
-          contents,
+          type: "text",
+          text: "📊 สรุปผลการปฏิบัติงาน",
+          color: "#FFFFFF",
+          weight: "bold",
+          size: "md",
+        },
+        {
+          type: "text",
+          text: "เลือกช่วงเวลาที่ต้องการดูกราฟสรุปค่ะ",
+          color: "#DBEAFE",
+          size: "xs",
+          margin: "xs",
         },
       ],
-    }),
-  });
+    },
+    body: {
+      type: "box",
+      layout: "vertical",
+      spacing: "sm",
+      paddingAll: "14px",
+      contents: [
+        {
+          type: "button",
+          style: "primary",
+          color: "#134686",
+          height: "sm",
+          action: {
+            type: "postback",
+            label: "สรุปงานวันนี้",
+            data: "action=summary_today",
+          },
+        },
+        {
+          type: "button",
+          style: "secondary",
+          height: "sm",
+          action: {
+            type: "datetimepicker",
+            label: "เลือกวันเดียว",
+            data: "action=summary_single",
+            mode: "date",
+            initial: todayStr,
+            max: todayStr,
+          },
+        },
+        {
+          type: "button",
+          style: "secondary",
+          height: "sm",
+          action: {
+            type: "datetimepicker",
+            label: "กำหนดช่วงวันที่ (วันเริ่มต้น)",
+            data: "action=summary_range_start",
+            mode: "date",
+            initial: todayStr,
+            max: todayStr,
+          },
+        },
+      ],
+    },
+  };
+}
 
-  if (!res.ok) {
-    const errText = await res.text();
-    console.error("LINE flex reply error:", res.status, errText);
+/**
+ * การ์ดขั้นตอนที่ 2 สำหรับเลือกวันที่สิ้นสุด
+ */
+export function buildRangeEndPickerFlex(
+  fromDate: string,
+  fromThaiLabel: string,
+  todayStr: string
+): Record<string, unknown> {
+  const safeInitial = fromDate > todayStr ? fromDate : todayStr;
+  return {
+    type: "bubble",
+    size: "kilo",
+    body: {
+      type: "box",
+      layout: "vertical",
+      spacing: "sm",
+      paddingAll: "16px",
+      contents: [
+        {
+          type: "text",
+          text: "📅 เลือกวันที่สิ้นสุด",
+          weight: "bold",
+          size: "md",
+          color: "#0F172A",
+        },
+        {
+          type: "text",
+          text: `ตั้งแต่วันที่: ${fromThaiLabel}`,
+          size: "sm",
+          color: "#475569",
+        },
+      ],
+    },
+    footer: {
+      type: "box",
+      layout: "vertical",
+      paddingTop: "0px",
+      paddingBottom: "14px",
+      paddingStart: "16px",
+      paddingEnd: "16px",
+      contents: [
+        {
+          type: "button",
+          style: "primary",
+          color: "#134686",
+          height: "sm",
+          action: {
+            type: "datetimepicker",
+            label: "เลือกวันที่สิ้นสุด",
+            data: `action=summary_range_end&from=${fromDate}`,
+            mode: "date",
+            initial: safeInitial,
+            min: fromDate,
+            max: todayStr,
+          },
+        },
+      ],
+    },
+  };
+}
+
+/**
+ * แปลงวันที่แบบไทย เช่น "5/12/69" หรือ "5/12/2569" หรือ "2026-12-05" เป็น YYYY-MM-DD
+ */
+export function parseThaiDateInput(input: string): string | null {
+  const s = input.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+
+  const m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
+  if (!m) return null;
+
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  let year = Number(m[3]);
+  if (year < 100) {
+    // 2 หลัก พ.ศ. เช่น 69 -> 2569 -> 2026
+    year = 2500 + year - 543;
+  } else if (year > 2400) {
+    year = year - 543;
   }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 export function buildSavedFlexCard(appUrl: string): Record<string, unknown> {
@@ -244,7 +395,8 @@ function matchCategoryFromBody(
 
 export type ParsedLineCommand =
   | { type: "help" }
-  | { type: "summary" }
+  | { type: "summary_menu" }
+  | { type: "summary_range"; from: string; to: string }
   | { type: "log"; category: Category; detail: string }
   | { type: "invalid_log"; reason: string }
   | { type: "ignore" };
@@ -278,10 +430,65 @@ export function parseLineMessage(
     return { type: "help" };
   }
 
-  // 2) คีย์คำสั่งสรุปยอดวันนี้
+  // 2) คีย์คำสั่งสรุปยอด (รองรับ "#สรุป" เปิดเมนู หรือ "#สรุป วันนี้" / "#สรุป 5/12/69" / "#สรุป 1/12/69-5/12/69")
   const summaryKeys = splitKeywords(settings.summary_keywords);
-  if (summaryKeys.some((k) => lowerText === k.toLowerCase())) {
-    return { type: "summary" };
+  for (const sk of summaryKeys) {
+    const lowerSk = sk.toLowerCase();
+    if (lowerText === lowerSk) {
+      return { type: "summary_menu" };
+    }
+    if (
+      lowerText.startsWith(lowerSk) &&
+      /\s/.test(text.charAt(sk.length))
+    ) {
+      const arg = text.slice(sk.length).trim();
+      const now = new Date();
+      const bangkokParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Bangkok",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(now);
+
+      if (/^(วันนี้|today)$/i.test(arg)) {
+        return { type: "summary_range", from: bangkokParts, to: bangkokParts };
+      }
+      if (/^(7\s*วัน|7วัน|สัปดาห์นี้)$/i.test(arg)) {
+        const past = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
+        const pastStr = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Bangkok",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(past);
+        return { type: "summary_range", from: pastStr, to: bangkokParts };
+      }
+      if (/^(เดือนนี้|month)$/i.test(arg)) {
+        return {
+          type: "summary_range",
+          from: `${bangkokParts.slice(0, 7)}-01`,
+          to: bangkokParts,
+        };
+      }
+
+      const rangeParts = arg.split(/\s*(?:-|ถึง|–)\s*/);
+      if (rangeParts.length === 2) {
+        const f = parseThaiDateInput(rangeParts[0]);
+        const t = parseThaiDateInput(rangeParts[1]);
+        if (f && t) {
+          return f <= t
+            ? { type: "summary_range", from: f, to: t }
+            : { type: "summary_range", from: t, to: f };
+        }
+      } else {
+        const single = parseThaiDateInput(arg);
+        if (single) {
+          return { type: "summary_range", from: single, to: single };
+        }
+      }
+
+      return { type: "summary_menu" };
+    }
   }
 
   // 3) ตรวจสอบรูปแบบสั้น: ขึ้นต้นด้วย # หรือ / ตามด้วยคีย์ลัด / เลขหมวด / ชื่อหมวดโดยตรง
