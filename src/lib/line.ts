@@ -329,6 +329,17 @@ function stripLeadingHash(s: string): string {
   return s.replace(/^[#/]+/, "").trim();
 }
 
+function isValidKeywordBoundary(keyword: string, nextChar: string): boolean {
+  if (!nextChar) return true;
+  if (/\s/.test(nextChar)) return true;
+  // ถ้าคีย์เป็นภาษาอังกฤษล้วน (เช่น zoom, lan) ห้ามชนกับตัวอักษรอังกฤษติดกัน แต่ติดกับภาษาไทย/ตัวเลขได้ (เช่น #zoomห้องประชุม)
+  if (/^[a-zA-Z]+$/.test(keyword)) {
+    return !/[a-zA-Z]/.test(nextChar);
+  }
+  // คีย์ภาษาไทย (เช่น เน็ต, ซ่อม, ไซเบอร์, เว็บ) พิมพ์ติดกับข้อความต่อท้ายได้เลย เช่น #เน็ตธุรการ
+  return true;
+}
+
 function matchCategoryFromBody(
   body: string,
   categories: Category[]
@@ -336,8 +347,8 @@ function matchCategoryFromBody(
   const trimmed = body.trim();
   if (!trimmed) return null;
 
-  // 1) ตัวเลขหมวดหมู่ เช่น "3 ซ่อมเครื่องปริ้น" หรือ "3. ซ่อมเครื่องปริ้น"
-  const codeMatch = trimmed.match(/^(\d+)\.?(?:\s+([\s\S]*))?$/);
+  // 1) ตัวเลขหมวดหมู่ เช่น "3 ซ่อมเครื่องปริ้น" หรือ "3ซ่อมเครื่องปริ้น"
+  const codeMatch = trimmed.match(/^(\d+)\.?\s*([\s\S]*)$/);
   if (codeMatch) {
     const code = Number(codeMatch[1]);
     const detail = (codeMatch[2] || "").trim();
@@ -350,7 +361,7 @@ function matchCategoryFromBody(
 
   const lowerBody = trimmed.toLowerCase();
 
-  // 2) คีย์ลัดของแต่ละหมวดหมู่ (รองรับทั้งแบบมีและไม่มี # ในช่อง keywords)
+  // 2) คีย์ลัดของแต่ละหมวดหมู่ (เรียงจากคำยาวไปสั้น รองรับทั้งเว้นวรรคและพิมพ์ติดกัน)
   const keywordEntries: { keyword: string; category: Category }[] = [];
   for (const cat of categories) {
     for (const rawKw of splitKeywords(cat.keywords)) {
@@ -364,29 +375,27 @@ function matchCategoryFromBody(
 
   for (const entry of keywordEntries) {
     const lowerKw = entry.keyword.toLowerCase();
-    if (
-      lowerBody === lowerKw ||
-      (lowerBody.startsWith(lowerKw) &&
-        /\s/.test(trimmed.charAt(entry.keyword.length)))
-    ) {
-      const detail = trimmed.slice(entry.keyword.length).trim();
-      return { category: entry.category, detail };
+    if (lowerBody.startsWith(lowerKw)) {
+      const nextChar = trimmed.charAt(entry.keyword.length);
+      if (isValidKeywordBoundary(entry.keyword, nextChar)) {
+        const detail = trimmed.slice(entry.keyword.length).trim();
+        return { category: entry.category, detail };
+      }
     }
   }
 
-  // 3) ชื่อหมวดหมู่เต็ม (เรียงจากชื่อยาวไปสั้น)
+  // 3) ชื่อหมวดหมู่เต็ม (เรียงจากชื่อยาวไปสั้น รองรับทั้งเว้นวรรคและพิมพ์ติดกัน)
   const sortedByNameLen = [...categories].sort(
     (a, b) => b.name.length - a.name.length
   );
   for (const cat of sortedByNameLen) {
     const lowerName = cat.name.toLowerCase();
-    if (
-      lowerBody === lowerName ||
-      (lowerBody.startsWith(lowerName) &&
-        /\s/.test(trimmed.charAt(cat.name.length)))
-    ) {
-      const detail = trimmed.slice(cat.name.length).trim();
-      return { category: cat, detail };
+    if (lowerBody.startsWith(lowerName)) {
+      const nextChar = trimmed.charAt(cat.name.length);
+      if (isValidKeywordBoundary(cat.name, nextChar)) {
+        const detail = trimmed.slice(cat.name.length).trim();
+        return { category: cat, detail };
+      }
     }
   }
 
