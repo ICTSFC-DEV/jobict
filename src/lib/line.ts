@@ -46,6 +46,103 @@ export async function replyLineMessage(
   }
 }
 
+export async function replyLineFlex(
+  replyToken: string,
+  altText: string,
+  contents: Record<string, unknown>
+): Promise<void> {
+  const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
+  if (!token || !replyToken) return;
+
+  const res = await fetch("https://api.line.me/v2/bot/message/reply", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      replyToken,
+      messages: [
+        {
+          type: "flex",
+          altText,
+          contents,
+        },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    console.error("LINE flex reply error:", res.status, errText);
+  }
+}
+
+export function buildSavedFlexCard(appUrl: string): Record<string, unknown> {
+  return {
+    type: "bubble",
+    size: "kilo",
+    styles: {
+      body: { backgroundColor: "#FFFFFF" },
+      footer: { backgroundColor: "#FFFFFF" },
+    },
+    body: {
+      type: "box",
+      layout: "vertical",
+      spacing: "sm",
+      paddingAll: "16px",
+      contents: [
+        {
+          type: "box",
+          layout: "horizontal",
+          spacing: "sm",
+          alignItems: "center",
+          contents: [
+            {
+              type: "box",
+              layout: "vertical",
+              width: "6px",
+              height: "22px",
+              backgroundColor: "#10B981",
+              cornerRadius: "3px",
+              contents: [],
+            },
+            {
+              type: "text",
+              text: "✅ บันทึกงานเรียบร้อย",
+              weight: "bold",
+              size: "md",
+              color: "#0F172A",
+              wrap: true,
+            },
+          ],
+        },
+      ],
+    },
+    footer: {
+      type: "box",
+      layout: "vertical",
+      paddingTop: "0px",
+      paddingBottom: "14px",
+      paddingStart: "16px",
+      paddingEnd: "16px",
+      contents: [
+        {
+          type: "button",
+          style: "primary",
+          color: "#134686",
+          height: "sm",
+          action: {
+            type: "uri",
+            label: "รายละเอียด",
+            uri: appUrl,
+          },
+        },
+      ],
+    },
+  };
+}
+
 export async function getLineDisplayName(
   userId?: string,
   groupId?: string

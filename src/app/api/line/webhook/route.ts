@@ -7,8 +7,10 @@ import {
 } from "@/lib/supabase";
 import {
   buildHelpReply,
+  buildSavedFlexCard,
   getLineDisplayName,
   parseLineMessage,
+  replyLineFlex,
   replyLineMessage,
   verifyLineSignature,
 } from "@/lib/line";
@@ -160,9 +162,10 @@ export async function POST(req: NextRequest) {
       } else {
         const appUrl =
           process.env.NEXT_PUBLIC_APP_URL || "https://jobict.vercel.app";
-        await replyLineMessage(
+        await replyLineFlex(
           replyToken,
-          `✅ บันทึกงานเรียบร้อย\nดูรายละเอียดงาน ${appUrl}`
+          "✅ บันทึกงานเรียบร้อย",
+          buildSavedFlexCard(appUrl)
         );
       }
     }
