@@ -55,7 +55,7 @@ export async function getLineDisplayName(
 
   const url = groupId
     ? `https://api.line.me/v2/bot/group/${groupId}/member/${userId}`
-    : `https://api.line.me/v2/bot/profile/{userId}`.replace("{userId}", userId);
+    : `https://api.line.me/v2/bot/profile/${userId}`;
 
   try {
     const res = await fetch(url, {
@@ -77,6 +77,74 @@ function splitKeywords(raw?: string): string[] {
     .filter(Boolean);
 }
 
+function stripLeadingHash(s: string): string {
+  return s.replace(/^[#/]+/, "").trim();
+}
+
+function matchCategoryFromBody(
+  body: string,
+  categories: Category[]
+): { category: Category; detail: string } | null {
+  const trimmed = body.trim();
+  if (!trimmed) return null;
+
+  // 1) ตัวเลขหมวดหมู่ เช่น "3 ซ่อมเครื่องปริ้น" หรือ "3. ซ่อมเครื่องปริ้น"
+  const codeMatch = trimmed.match(/^(\d+)\.?(?:\s+([\s\S]*))?$/);
+  if (codeMatch) {
+    const code = Number(codeMatch[1]);
+    const detail = (codeMatch[2] || "").trim();
+    const matched = categories.find((c) => c.code === code);
+    if (matched) {
+      return { category: matched, detail };
+    }
+    return null;
+  }
+
+  const lowerBody = trimmed.toLowerCase();
+
+  // 2) คีย์ลัดของแต่ละหมวดหมู่ (รองรับทั้งแบบมีและไม่มี # ในช่อง keywords)
+  const keywordEntries: { keyword: string; category: Category }[] = [];
+  for (const cat of categories) {
+    for (const rawKw of splitKeywords(cat.keywords)) {
+      const kw = stripLeadingHash(rawKw);
+      if (kw) {
+        keywordEntries.push({ keyword: kw, category: cat });
+      }
+    }
+  }
+  keywordEntries.sort((a, b) => b.keyword.length - a.keyword.length);
+
+  for (const entry of keywordEntries) {
+    const lowerKw = entry.keyword.toLowerCase();
+    if (
+      lowerBody === lowerKw ||
+      (lowerBody.startsWith(lowerKw) &&
+        /\s/.test(trimmed.charAt(entry.keyword.length)))
+    ) {
+      const detail = trimmed.slice(entry.keyword.length).trim();
+      return { category: entry.category, detail };
+    }
+  }
+
+  // 3) ชื่อหมวดหมู่เต็ม (เรียงจากชื่อยาวไปสั้น)
+  const sortedByNameLen = [...categories].sort(
+    (a, b) => b.name.length - a.name.length
+  );
+  for (const cat of sortedByNameLen) {
+    const lowerName = cat.name.toLowerCase();
+    if (
+      lowerBody === lowerName ||
+      (lowerBody.startsWith(lowerName) &&
+        /\s/.test(trimmed.charAt(cat.name.length)))
+    ) {
+      const detail = trimmed.slice(cat.name.length).trim();
+      return { category: cat, detail };
+    }
+  }
+
+  return null;
+}
+
 export type ParsedLineCommand =
   | { type: "help" }
   | { type: "summary" }
@@ -85,7 +153,13 @@ export type ParsedLineCommand =
   | { type: "ignore" };
 
 /**
- * แปลงข้อความจากแชท LINE เป็นคำสั่ง โดยอิงคีย์เวิร์ดที่ตั้งค่าไว้ในระบบ
+ * แปลงข้อความจากแชท LINE เป็นคำสั่ง
+ * รองรับ:
+ * - #ซ่อม คอมธุรการ อย. (ใช้ # ตามด้วยคีย์ลัดหมวดหมู่ได้เลย ไม่ต้องพิมพ์ #งาน)
+ * - #3 คอมธุรการ อย. (ใช้ # ตามด้วยเลขหมวดหมู่)
+ * - #งานซ่อมทั่วไป คอมธุรการ อย. (ใช้ # ตามด้วยชื่อหมวดหมู่)
+ * - #งาน 3 คอมธุรการ อย. (แบบเดิมก็ยังรองรับ)
+ * - #หมวด / #วิธีใช้ / #สรุป
  */
 export function parseLineMessage(
   rawText: string,
@@ -97,7 +171,7 @@ export function parseLineMessage(
 
   const lowerText = text.toLowerCase();
 
-  // ตรวจสอบคีย์คำสั่งดูหมวดหมู่ / วิธีใช้
+  // 1) คีย์คำสั่งดูหมวดหมู่ / วิธีใช้
   const helpKeys = splitKeywords(settings.help_keywords);
   if (
     helpKeys.some((k) => lowerText === k.toLowerCase()) ||
@@ -106,152 +180,90 @@ export function parseLineMessage(
     return { type: "help" };
   }
 
-  // ตรวจสอบคีย์คำสั่งสรุปยอดวันนี้
+  // 2) คีย์คำสั่งสรุปยอดวันนี้
   const summaryKeys = splitKeywords(settings.summary_keywords);
   if (summaryKeys.some((k) => lowerText === k.toLowerCase())) {
     return { type: "summary" };
   }
 
-  // ตรวจสอบคีย์คำสั่งนำหน้าการบันทึกงาน (เรียงจากยาวไปสั้น)
+  // 3) ตรวจสอบรูปแบบสั้น: ขึ้นต้นด้วย # หรือ / ตามด้วยคีย์ลัด / เลขหมวด / ชื่อหมวดโดยตรง
+  //    เช่น "#ซ่อม คอมธุรการ อย.", "#zoom ห้องประชุม 2", "#1 เดินสาย LAN"
+  if (/^[#/]/.test(text)) {
+    const withoutHash = text.slice(1).trim();
+    const directMatch = matchCategoryFromBody(withoutHash, categories);
+    if (directMatch) {
+      return {
+        type: "log",
+        category: directMatch.category,
+        detail: directMatch.detail,
+      };
+    }
+  }
+
+  // 4) รองรับแบบเดิมที่มีคำนำหน้า เช่น "#งาน 3 ซ่อมเครื่องปริ้น"
   const prefixes = splitKeywords(settings.command_prefixes).sort(
     (a, b) => b.length - a.length
   );
-
-  let matchedPrefix: string | null = null;
-  let body = "";
+  const primaryHelpKey = helpKeys[0] || "#หมวด";
 
   for (const prefix of prefixes) {
     const lowerPrefix = prefix.toLowerCase();
     if (lowerText === lowerPrefix) {
-      matchedPrefix = prefix;
-      body = "";
-      break;
+      return {
+        type: "invalid_log",
+        reason: `กรุณาระบุหมวดหมู่และรายละเอียดงาน เช่น #ซ่อม คอมธุรการ อย. (พิมพ์ ${primaryHelpKey} เพื่อดูคีย์ทั้งหมด)`,
+      };
     }
     if (
       lowerText.startsWith(lowerPrefix) &&
       /\s/.test(text.charAt(prefix.length))
     ) {
-      matchedPrefix = prefix;
-      body = text.slice(prefix.length).trim();
-      break;
-    }
-  }
-
-  if (!matchedPrefix) {
-    return { type: "ignore" };
-  }
-
-  const primaryHelpKey = helpKeys[0] || "#หมวด";
-
-  if (!body) {
-    return {
-      type: "invalid_log",
-      reason: `กรุณาระบุหมวดหมู่และรายละเอียดงาน เช่น ${matchedPrefix} 3 ซ่อมเครื่องปริ้น`,
-    };
-  }
-
-  // 1) เช็กว่าขึ้นต้นด้วยตัวเลขหมวดหมู่หรือไม่ เช่น "3 ซ่อมเครื่องปริ้น"
-  const codeMatch = body.match(/^(\d+)\.?(?:\s+([\s\S]*))?$/);
-  if (codeMatch) {
-    const code = Number(codeMatch[1]);
-    const detail = (codeMatch[2] || "").trim();
-    const matched = categories.find((c) => c.code === code);
-    if (!matched) {
+      const body = text.slice(prefix.length).trim();
+      const matched = matchCategoryFromBody(body, categories);
+      if (matched) {
+        return {
+          type: "log",
+          category: matched.category,
+          detail: matched.detail,
+        };
+      }
+      const firstToken = body.split(/\s+/)[0] || body;
       return {
         type: "invalid_log",
-        reason: `ไม่พบหมวดหมู่หมายเลข ${code} (พิมพ์ ${primaryHelpKey} เพื่อดูรายการทั้งหมด)`,
+        reason: `ไม่พบหมวดหมู่ที่ตรงกับ "${firstToken}" (พิมพ์ ${primaryHelpKey} เพื่อดูคีย์ทั้งหมด)`,
       };
     }
-    return { type: "log", category: matched, detail };
   }
 
-  const lowerBody = body.toLowerCase();
-
-  // 2) เช็กคีย์ลัด (keywords) ของแต่ละหมวดหมู่ก่อน (เรียงจากคำยาวไปสั้น)
-  const keywordEntries: { keyword: string; category: Category }[] = [];
-  for (const cat of categories) {
-    for (const kw of splitKeywords(cat.keywords)) {
-      keywordEntries.push({ keyword: kw, category: cat });
-    }
-  }
-  keywordEntries.sort((a, b) => b.keyword.length - a.keyword.length);
-
-  for (const entry of keywordEntries) {
-    const lowerKw = entry.keyword.toLowerCase();
-    if (
-      lowerBody === lowerKw ||
-      (lowerBody.startsWith(lowerKw) &&
-        /\s/.test(body.charAt(entry.keyword.length)))
-    ) {
-      const detail = body.slice(entry.keyword.length).trim();
-      return { type: "log", category: entry.category, detail };
-    }
-  }
-
-  // 3) เช็กชื่อหมวดหมู่เต็ม (เรียงจากชื่อยาวไปสั้น)
-  const sortedByNameLen = [...categories].sort(
-    (a, b) => b.name.length - a.name.length
-  );
-
-  for (const cat of sortedByNameLen) {
-    const lowerName = cat.name.toLowerCase();
-    if (lowerBody.startsWith(lowerName)) {
-      const detail = body.slice(cat.name.length).trim();
-      return { type: "log", category: cat, detail };
-    }
-  }
-
-  // 4) เช็กคำแรกกับชื่อหมวดหมู่หรือคีย์ลัดแบบ partial match
-  const firstSpaceIdx = body.search(/\s/);
-  const firstToken =
-    firstSpaceIdx === -1 ? body : body.slice(0, firstSpaceIdx);
-  const restDetail =
-    firstSpaceIdx === -1 ? "" : body.slice(firstSpaceIdx).trim();
-
-  const partialMatched = categories.find(
-    (c) =>
-      c.name.toLowerCase().includes(firstToken.toLowerCase()) ||
-      splitKeywords(c.keywords).some((kw) =>
-        kw.toLowerCase().includes(firstToken.toLowerCase())
-      )
-  );
-
-  if (partialMatched) {
-    return { type: "log", category: partialMatched, detail: restDetail };
-  }
-
-  return {
-    type: "invalid_log",
-    reason: `ไม่พบหมวดหมู่ที่ตรงกับ "${firstToken}" (พิมพ์ ${primaryHelpKey} เพื่อดูรายการทั้งหมด)`,
-  };
+  return { type: "ignore" };
 }
 
 export function buildHelpReply(
   categories: Category[],
   settings: BotSettings = DEFAULT_BOT_SETTINGS
 ): string {
-  const prefixes = splitKeywords(settings.command_prefixes);
-  const primaryPrefix = prefixes[0] || "#งาน";
   const summaryKeys = splitKeywords(settings.summary_keywords);
   const primarySummary = summaryKeys[0] || "#สรุป";
 
   const catLines = categories
     .map((c) => {
-      const kws = splitKeywords(c.keywords);
-      const kwHint = kws.length > 0 ? ` (คีย์: ${kws.join(", ")})` : "";
-      return `${c.code}. ${c.name}${kwHint}`;
+      const kws = splitKeywords(c.keywords).map(
+        (k) => `#${stripLeadingHash(k)}`
+      );
+      const tags = [`#${c.code}`, ...kws].join(", ");
+      return `${c.code}. ${c.name}\n   คีย์: ${tags}`;
     })
     .join("\n");
 
   return [
     "📋 ผู้ช่วย ICT อย. — วิธีบันทึกงาน",
     "",
-    `คีย์คำสั่ง: ${prefixes.join(" , ")}`,
-    "ตัวอย่าง:",
-    `• ${primaryPrefix} 3 ซ่อมเครื่องปริ้นห้องธุรการ`,
-    `• ${primaryPrefix} 5 เซ็ตห้องประชุม ZOOM ชั้น 2`,
+    "พิมพ์ #คีย์หมวดหมู่ ตามด้วยรายละเอียดงานได้เลย:",
+    "• #ซ่อม คอมธุรการ อย.",
+    "• #zoom เซ็ตห้องประชุมชั้น 2",
+    "• #1 ตรวจสอบเครือข่ายตึก 2",
     "",
-    "📌 หมวดหมู่งานปัจจุบัน:",
+    "📌 หมวดหมู่งานและคีย์ลัด:",
     catLines || "(ยังไม่มีหมวดหมู่)",
     "",
     `คำสั่งอื่น: พิมพ์ ${primarySummary} เพื่อดูยอดงานวันนี้`,

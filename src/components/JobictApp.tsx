@@ -257,7 +257,7 @@ export default function JobictApp() {
               <p className="text-xs text-slate-400 leading-relaxed">
                 พิมพ์ในกลุ่มไลน์ เช่น{" "}
                 <span className="font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
-                  #งาน 3 ซ่อมเครื่องปริ้น
+                  #ซ่อม คอมธุรการ อย.
                 </span>
                 <br />
                 หรือกดปุ่ม <span className="font-bold text-slate-600">+</span>{" "}
