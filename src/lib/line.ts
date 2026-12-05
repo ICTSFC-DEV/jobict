@@ -171,9 +171,10 @@ export function parseLineMessage(
 
   const lowerText = text.toLowerCase();
 
-  // 1) คีย์คำสั่งดูหมวดหมู่ / วิธีใช้
+  // 1) คีย์คำสั่งดูคำแนะนำ / วิธีใช้ (#แนะนำ เป็นหลัก + ค่าที่ตั้งในระบบ)
   const helpKeys = splitKeywords(settings.help_keywords);
   if (
+    /^[#/]?แนะนำ$/i.test(text) ||
     helpKeys.some((k) => lowerText === k.toLowerCase()) ||
     /^[#/]?(help|คำสั่ง)$/i.test(text)
   ) {
@@ -204,7 +205,7 @@ export function parseLineMessage(
   const prefixes = splitKeywords(settings.command_prefixes).sort(
     (a, b) => b.length - a.length
   );
-  const primaryHelpKey = helpKeys[0] || "#หมวด";
+  const primaryHelpKey = "#แนะนำ";
 
   for (const prefix of prefixes) {
     const lowerPrefix = prefix.toLowerCase();
@@ -245,27 +246,23 @@ export function buildHelpReply(
   const summaryKeys = splitKeywords(settings.summary_keywords);
   const primarySummary = summaryKeys[0] || "#สรุป";
 
-  const catLines = categories
-    .map((c) => {
-      const kws = splitKeywords(c.keywords).map(
-        (k) => `#${stripLeadingHash(k)}`
-      );
-      const tags = [`#${c.code}`, ...kws].join(", ");
-      return `${c.code}. ${c.name}\n   คีย์: ${tags}`;
-    })
-    .join("\n");
+  const catLines = categories.map((c) => {
+    const kws = splitKeywords(c.keywords);
+    const primaryKey =
+      kws.length > 0 ? `#${stripLeadingHash(kws[0])}` : `#${c.code}`;
+    return `${primaryKey} : ${c.name}`;
+  });
+
+  const firstCatKws = categories[0] ? splitKeywords(categories[0].keywords) : [];
+  const exampleKey =
+    firstCatKws.length > 0 ? `#${stripLeadingHash(firstCatKws[0])}` : "#เน็ต";
 
   return [
-    "📋 ผู้ช่วย ICT อย. — วิธีบันทึกงาน",
+    "วิธีบันทึกงาน",
+    `ตัวอย่าง ${exampleKey} "ข้อความรายละเอียดใส่หรือไม่ก็ได้" แล้วกดส่ง`,
     "",
-    "พิมพ์ #คีย์หมวดหมู่ ตามด้วยรายละเอียดงานได้เลย:",
-    "• #ซ่อม คอมธุรการ อย.",
-    "• #zoom เซ็ตห้องประชุมชั้น 2",
-    "• #1 ตรวจสอบเครือข่ายตึก 2",
-    "",
-    "📌 หมวดหมู่งานและคีย์ลัด:",
-    catLines || "(ยังไม่มีหมวดหมู่)",
-    "",
-    `คำสั่งอื่น: พิมพ์ ${primarySummary} เพื่อดูยอดงานวันนี้`,
+    "คีย์คำสั่ง",
+    ...(catLines.length > 0 ? catLines : ["(ยังไม่มีหมวดหมู่)"]),
+    `${primarySummary} เพื่อดูยอดงานวันนี้`,
   ].join("\n");
 }

@@ -395,7 +395,7 @@ export default function AddModal({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          คีย์ดูหมวดหมู่
+                          คีย์ดูคำแนะนำ
                         </label>
                         <input
                           type="text"
@@ -406,7 +406,7 @@ export default function AddModal({
                               help_keywords: e.target.value,
                             }))
                           }
-                          placeholder="#หมวด, #วิธีใช้"
+                          placeholder="#แนะนำ"
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
                       </div>

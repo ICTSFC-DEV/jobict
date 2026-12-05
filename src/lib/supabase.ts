@@ -18,7 +18,7 @@ export interface BotSettings {
 
 export const DEFAULT_BOT_SETTINGS: BotSettings = {
   command_prefixes: "#งาน, #บันทึก, /งาน, /บันทึก",
-  help_keywords: "#หมวด, #วิธีใช้",
+  help_keywords: "#แนะนำ",
   summary_keywords: "#สรุป",
 };
 
