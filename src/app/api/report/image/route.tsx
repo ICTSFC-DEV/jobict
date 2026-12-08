@@ -163,9 +163,26 @@ export async function GET(req: NextRequest) {
 
     const midAngle = startAngle + sliceAngle / 2;
     const isFull = summary.length === 1;
-    const isLarge = sliceAngle >= 1.15;
-    const dist = isFull ? 0 : isLarge ? radius * 0.52 : radius * 0.65;
+    const isLarge = sliceAngle >= 1.5;
+    const isMedium = sliceAngle >= 0.9 && sliceAngle < 1.5;
+    const isSmall = sliceAngle >= 0.45 && sliceAngle < 0.9;
+
+    const dist = isFull
+      ? 0
+      : isLarge
+        ? radius * 0.52
+        : isMedium
+          ? radius * 0.58
+          : radius * 0.66;
     const labelPos = polarToCartesian(cx, cy, dist, midAngle);
+
+    const chordWidth = isFull
+      ? radius * 1.4
+      : 2 * dist * Math.sin(Math.min(sliceAngle, Math.PI * 0.85) / 2);
+    const boxW = Math.round(
+      Math.max(76, Math.min(isLarge ? 185 : isMedium ? 136 : 104, chordWidth * 0.9))
+    );
+    const fontSize = isFull || isLarge ? 20 : isMedium ? 16 : isSmall ? 12 : 11;
 
     return {
       ...item,
@@ -174,6 +191,9 @@ export async function GET(req: NextRequest) {
       sliceAngle,
       isFull,
       isLarge,
+      boxW,
+      fontSize,
+      showName: sliceAngle >= 0.42,
       path: isFull
         ? ""
         : describePieSlice(cx, cy, radius, startAngle, endAngle),
@@ -342,17 +362,16 @@ export async function GET(req: NextRequest) {
 
               {/* Overlay crisp white labels inside slices */}
               {slices.map((s) => {
-                if (s.sliceAngle < 0.28) return null;
-                const boxW = s.isLarge ? 180 : 124;
+                if (s.sliceAngle < 0.24) return null;
                 return (
                   <div
                     key={`lbl-${s.code}`}
                     style={{
                       position: "absolute",
-                      left: `${Math.round(s.labelX - boxW / 2)}px`,
-                      top: `${Math.round(s.labelY - 40)}px`,
-                      width: `${boxW}px`,
-                      height: "80px",
+                      left: `${Math.round(s.labelX - s.boxW / 2)}px`,
+                      top: `${Math.round(s.labelY - 46)}px`,
+                      width: `${s.boxW}px`,
+                      height: "92px",
                       display: "flex",
                       flexDirection: "column",
                       alignItems: "center",
@@ -361,15 +380,22 @@ export async function GET(req: NextRequest) {
                       color: "#ffffff",
                       fontWeight: 700,
                       lineHeight: 1.2,
+                      wordBreak: "break-word",
                     }}
                   >
-                    <span style={{ fontSize: s.isLarge ? "21px" : "16px" }}>
-                      {s.name.length > 16 ? `${s.name.slice(0, 15)}…` : s.name}
-                    </span>
-                    <span style={{ fontSize: s.isLarge ? "21px" : "16px" }}>
+                    {s.showName && (
+                      <span style={{ fontSize: `${s.fontSize}px` }}>
+                        {s.name}
+                      </span>
+                    )}
+                    <span style={{ fontSize: `${s.fontSize}px` }}>
                       {s.count} งาน
                     </span>
-                    <span style={{ fontSize: s.isLarge ? "19px" : "15px" }}>
+                    <span
+                      style={{
+                        fontSize: `${Math.max(11, s.fontSize - 1)}px`,
+                      }}
+                    >
                       ({s.percent.toFixed(1)}%)
                     </span>
                   </div>

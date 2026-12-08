@@ -89,33 +89,57 @@ function drawClipboardIcon(
   ctx.restore();
 }
 
+function splitThaiGraphemes(text: string): string[] {
+  // จับกลุ่มพยัญชนะพร้อมสระบน/ล่างและวรรณยุกต์ไม่ให้ตัดแยกจากกัน
+  return text.match(/[^\u0E31\u0E34-\u0E3A\u0E47-\u0E4E][\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]*/g) || [text];
+}
+
 function wrapThaiLabel(
   ctx: CanvasRenderingContext2D,
   text: string,
-  maxWidth: number
+  maxWidth: number,
+  maxLines: number = 3
 ): string[] {
   if (ctx.measureText(text).width <= maxWidth) return [text];
 
-  const words = text.split(" ");
-  if (words.length > 1) {
-    const lines: string[] = [];
-    let current = "";
-    for (const word of words) {
-      const test = current ? `${current} ${word}` : word;
-      if (ctx.measureText(test).width <= maxWidth) {
-        current = test;
+  const lines: string[] = [];
+  const words = text.split(/\s+/).filter(Boolean);
+  let current = "";
+
+  const pushWrappedWord = (word: string) => {
+    const clusters = splitThaiGraphemes(word);
+    let chunk = "";
+    for (const ch of clusters) {
+      const test = chunk + ch;
+      if (ctx.measureText(test).width <= maxWidth || !chunk) {
+        chunk = test;
       } else {
-        if (current) lines.push(current);
-        current = word;
+        lines.push(chunk);
+        chunk = ch;
       }
     }
-    if (current) lines.push(current);
-    return lines.slice(0, 2);
-  }
+    return chunk;
+  };
 
-  // Fallback: split in half for long single Thai word
-  const mid = Math.ceil(text.length / 2);
-  return [text.slice(0, mid), text.slice(mid)];
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width <= maxWidth) {
+      current = test;
+    } else {
+      if (current) {
+        lines.push(current);
+        current = "";
+      }
+      if (ctx.measureText(word).width <= maxWidth) {
+        current = word;
+      } else {
+        current = pushWrappedWord(word);
+      }
+    }
+  }
+  if (current) lines.push(current);
+
+  return lines.slice(0, maxLines);
 }
 
 export default function SummaryChartModal({
@@ -254,33 +278,54 @@ export default function SummaryChartModal({
         ctx.lineWidth = 3.5;
         ctx.stroke();
 
-        // Draw white labels inside slice if big enough
-        if (sliceAngle >= 0.26) {
+        // Draw white labels inside slice — auto-scale font & wrap to fit cleanly
+        if (sliceAngle >= 0.24) {
           const midAngle = startAngle + sliceAngle / 2;
-          const isLarge = sliceAngle >= 1.2;
-          const dist = isLarge ? radius * 0.56 : radius * 0.66;
+          const isFull = summary.length === 1;
+          const isLarge = sliceAngle >= 1.5;
+          const isMedium = sliceAngle >= 0.9 && sliceAngle < 1.5;
+          const isSmall = sliceAngle >= 0.45 && sliceAngle < 0.9;
+
+          const dist = isFull
+            ? 0
+            : isLarge
+              ? radius * 0.54
+              : isMedium
+                ? radius * 0.60
+                : radius * 0.67;
+
           const lx = cx + Math.cos(midAngle) * dist;
           const ly = cy + Math.sin(midAngle) * dist;
 
-          const fontSize = isLarge ? 23 : 18;
-          const maxLabelW = isLarge ? 190 : 135;
+          const fontSize = isFull || isLarge ? 22 : isMedium ? 17 : isSmall ? 13 : 12;
+          // คำนวณความกว้างจริงที่ข้อความใส่ได้ในช่องกราฟโดยไม่ล้นขอบ
+          const chordWidth = isFull
+            ? radius * 1.4
+            : 2 * dist * Math.sin(Math.min(sliceAngle, Math.PI * 0.85) / 2);
+          const maxLabelW = Math.max(
+            72,
+            Math.min(isLarge ? 195 : isMedium ? 140 : 105, chordWidth * 0.88)
+          );
 
           ctx.save();
           ctx.font = `700 ${fontSize}px ${fontFamily}`;
           ctx.fillStyle = "#ffffff";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+          ctx.shadowColor = "rgba(0, 0, 0, 0.28)";
           ctx.shadowBlur = 4;
 
-          const nameLines = wrapThaiLabel(ctx, item.name, maxLabelW);
+          const showName = sliceAngle >= 0.42;
+          const nameLines = showName
+            ? wrapThaiLabel(ctx, item.name, maxLabelW, isSmall ? 2 : 3)
+            : [];
           const allLines = [
             ...nameLines,
             `${item.count} งาน`,
             `(${item.percent.toFixed(1)}%)`,
           ];
 
-          const lineHeight = fontSize * 1.28;
+          const lineHeight = fontSize * 1.26;
           const totalTextH = allLines.length * lineHeight;
           const firstY = ly - totalTextH / 2 + lineHeight / 2;
 
